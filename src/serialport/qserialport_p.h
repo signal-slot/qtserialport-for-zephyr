@@ -29,6 +29,9 @@
 
 #if defined(Q_OS_WIN32)
 #  include <qt_windows.h>
+#elif defined(Q_OS_ZEPHYR)
+// Zephyr's UART API, in qserialport_zephyr.cpp. Q_OS_UNIX is defined on
+// Zephyr too, but Zephyr has no termios and no device files.
 #elif defined(Q_OS_UNIX)
 #  include <QtCore/qlockfile.h>
 #  include <QtCore/qfileinfo.h>
@@ -76,7 +79,9 @@ class QWinOverlappedIoNotifier;
 class QTimer;
 class QSocketNotifier;
 
-#if defined(Q_OS_UNIX)
+#if defined(Q_OS_ZEPHYR)
+struct QSerialPortZephyrUart;
+#elif defined(Q_OS_UNIX)
 QString serialPortLockFilePath(const QString &portName);
 #endif
 
@@ -206,6 +211,19 @@ public:
     OVERLAPPED readCompletionOverlapped;
     OVERLAPPED writeCompletionOverlapped;
     DWORD triggeredEventMask = 0;
+
+#elif defined(Q_OS_ZEPHYR)
+
+    bool readNotification();
+    bool startAsyncWrite();
+    bool configureUart();
+    void processUartEvents();
+    bool waitForUartEvents(QDeadlineTimer deadline);
+
+    // What the UART interrupt handler shares with this object.
+    QSerialPortZephyrUart *uart = nullptr;
+    QMetaObject::Connection awakeConnection;
+    bool emittedBytesWritten = false;
 
 #elif defined(Q_OS_UNIX)
 
