@@ -129,13 +129,13 @@ static void uartIsr(const struct device *dev, void *userData)
         if (uart_irq_rx_ready(dev) > 0) {
             k_spinlock_key_t key = k_spin_lock(&uart->lock);
             uint8_t *data;
-            const uint32_t room = ring_buf_put_claim(&uart->rx, &data, RxRingSize);
+            const uint32_t room = ring_buf_put_ptr(&uart->rx, &data, 0);
             if (room == 0) {
                 uart_irq_rx_disable(dev);
                 uart->rxStalled = true;
             } else {
                 const int got = uart_fifo_read(dev, data, int(room));
-                ring_buf_put_finish(&uart->rx, got > 0 ? uint32_t(got) : 0);
+                ring_buf_commit(&uart->rx, got > 0 ? uint32_t(got) : 0);
                 progress = got > 0;
             }
             k_spin_unlock(&uart->lock, key);
@@ -144,13 +144,13 @@ static void uartIsr(const struct device *dev, void *userData)
         if (uart_irq_tx_ready(dev) > 0) {
             k_spinlock_key_t key = k_spin_lock(&uart->lock);
             uint8_t *data;
-            const uint32_t size = ring_buf_get_claim(&uart->tx, &data, TxRingSize);
+            const uint32_t size = ring_buf_get_ptr(&uart->tx, &data, 0);
             if (size == 0) {
                 uart_irq_tx_disable(dev);
                 uart->txEnabled = false;
             } else {
                 const int sent = uart_fifo_fill(dev, data, int(size));
-                ring_buf_get_finish(&uart->tx, sent > 0 ? uint32_t(sent) : 0);
+                ring_buf_consume(&uart->tx, sent > 0 ? uint32_t(sent) : 0);
                 if (sent > 0) {
                     atomic_add(&uart->txDone, sent);
                     progress = true;
@@ -296,11 +296,11 @@ bool QSerialPortPrivate::readNotification()
     qint64 newBytes = 0;
     while (room > 0) {
         uint8_t *data;
-        const uint32_t size = ring_buf_get_claim(&uart->rx, &data, uint32_t(room));
+        const uint32_t size = qMin(ring_buf_get_ptr(&uart->rx, &data, 0), uint32_t(room));
         if (size == 0)
             break;
         buffer.append(reinterpret_cast<const char *>(data), size);
-        ring_buf_get_finish(&uart->rx, size);
+        ring_buf_consume(&uart->rx, size);
         newBytes += size;
         room -= size;
     }
